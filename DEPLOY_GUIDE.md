@@ -9,7 +9,7 @@
 ## 一、管线总览
 
 ```text
-视频/音频源（B站音频流 / 本地音频）
+视频/音频源（B站音频流 / YouTube / 任意 yt-dlp 支持站点 / 本地音频）
     │  bit.exe (国内直连 -D) 或 yt-dlp
     ▼
 临时音频 (.m4a) ── ffmpeg 转 16kHz 单声道 .wav
@@ -95,7 +95,7 @@ curl.exe -L -o "<BASE_DIR>\models\note_F1=0.9677_pedal_F1=0.9186.pth" `
 - **`sfizz_render.exe`**：从 [sfztools/sfizz GitHub Releases](https://github.com/sfztools/sfizz/releases) 下载 Windows x64 发行包并解压。
 - **Salamander Grand Piano V3 (48kHz / 24-bit SFZ)**：从 FreePats / SFZ Instruments 下载 `SalamanderGrandPianoV3_48khz24bit` 并解压（约 1.2 GB）。
 - **`ffmpeg`**：确保 `ffmpeg` 已加入系统 `PATH`（`ffmpeg -version` 有输出）。
-- **音频下载器**：B 站推荐 `bit.exe`（支持 `-D --audio-only` 国内直连）；通用平台可用 `yt-dlp`。
+- **音频下载器**：B 站推荐 `bit.exe`（支持 `-D --audio-only` 国内直连）；**YouTube 及其他平台**推荐 `yt-dlp`（如 `yt-dlp -x --audio-format m4a --no-playlist -o "input.%(ext)s" "<URL>"`）。
 
 ---
 
@@ -327,15 +327,22 @@ if __name__ == "__main__":
 
 ### 3. `batch_bili_to_midi.py`（单进程常驻 GPU 批量扒谱 + 断点续跑）
 
-任务清单 `tasks.json` 格式：
+任务清单 `tasks.json` 格式（同时支持 B 站 `bvid` 和 YouTube/其他平台的 `url`）：
 
 ```json
 [
   {
     "bvid": "BV1xxxxxxxxx",
     "out_midi": "./library/示例曲目_piano.mid",
-    "category": "demo",
-    "title": "示例纯钢琴演奏"
+    "category": "demo_bilibili",
+    "title": "B站纯钢琴演奏示例"
+  },
+  {
+    "url": "https://www.youtube.com/watch?v=VIDEO_ID",
+    "id": "yt_VIDEO_ID",
+    "out_midi": "./library/youtube_example.mid",
+    "category": "demo_youtube",
+    "title": "YouTube 纯钢琴演奏示例"
   }
 ]
 ```
