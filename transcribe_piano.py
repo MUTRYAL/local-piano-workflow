@@ -1,9 +1,11 @@
+import argparse
 import ctypes
 import os
 import statistics
 import subprocess
 import sys
 import time
+import types
 import mido
 
 BELOW_NORMAL = 0x00004000
@@ -13,6 +15,25 @@ except Exception:
     pass
 
 MODEL_PATH = os.environ.get("PIANO_MODEL_PATH", "./models/note_F1=0.9677_pedal_F1=0.9186.pth")
+
+
+def audit_midi(mid_path: str, pedal_fixes: int = 0) -> dict:
+    """Return basic quality statistics for a transcribed piano MIDI."""
+    mid = mido.MidiFile(mid_path)
+    notes = [m.note for tr in mid.tracks for m in tr if m.type == "note_on" and m.velocity > 0]
+    vels = [m.velocity for tr in mid.tracks for m in tr if m.type == "note_on" and m.velocity > 0]
+    cc64 = sum(1 for tr in mid.tracks for m in tr if m.type == "control_change" and m.control == 64)
+    if not notes:
+        return {"dur": round(mid.length, 1), "notes": 0, "range": 0, "cc64": cc64, "pedal_fixes": pedal_fixes}
+    return {
+        "dur": round(mid.length, 1),
+        "notes": len(notes),
+        "range": max(notes) - min(notes),
+        "cc64": cc64,
+        "med_vel": round(statistics.median(vels)),
+        "uniq_vel": len(set(vels)),
+        "pedal_fixes": pedal_fixes,
+    }
 
 
 def fix_late_pedal_chops(mid_path: str) -> dict:
@@ -63,30 +84,78 @@ def fix_late_pedal_chops(mid_path: str) -> dict:
 
     if shifted > 0:
         clean_mid.save(mid_path)
-        mid = clean_mid
 
-    notes = [m.note for tr in mid.tracks for m in tr if m.type == "note_on" and m.velocity > 0]
-    vels = [m.velocity for tr in mid.tracks for m in tr if m.type == "note_on" and m.velocity > 0]
-    cc64 = sum(1 for tr in mid.tracks for m in tr if m.type == "control_change" and m.control == 64)
-    if not notes:
-        return {"dur": round(mid.length, 1), "notes": 0, "range": 0, "cc64": cc64, "pedal_fixes": shifted}
-    return {
-        "dur": round(mid.length, 1),
-        "notes": len(notes),
-        "range": max(notes) - min(notes),
-        "cc64": cc64,
-        "med_vel": round(statistics.median(vels)),
-        "uniq_vel": len(set(vels)),
-        "pedal_fixes": shifted,
-    }
+    return audit_midi(mid_path, pedal_fixes=shifted)
+
+
+def load_transkun_model(device: str | None = None):
+    """Load Transkun v2 (ISMIR 2024, bundled weights, native 44.1 kHz) without requiring pkg_resources or mir_eval."""
+    import torch
+    import moduleconf
+
+    # Avoid importing optional evaluation deps (mir_eval) during pure inference
+    sys.modules.setdefault("transkun.Evaluation", types.ModuleType("transkun.Evaluation"))
+    import transkun
+
+    if device is None:
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+
+    base_dir = os.path.dirname(transkun.__file__)
+    conf_path = os.path.join(base_dir, "pretrained", "2.0.conf")
+    weight_path = os.path.join(base_dir, "pretrained", "2.0.pt")
+
+    conf_mgr = moduleconf.parseFromFile(conf_path)
+    TransKun = conf_mgr["Model"].module.TransKun
+    conf = conf_mgr["Model"].config
+    ckpt = torch.load(weight_path, map_location=device, weights_only=False)
+    model = TransKun(conf=conf).to(device)
+    model.load_state_dict(ckpt.get("best_state_dict", ckpt.get("state_dict")), strict=False)
+    model.eval()
+    return model, device
+
+
+def transcribe_with_transkun(model, device: str, in_audio: str, out_midi: str) -> dict:
+    """Transcribe an audio file at native 44.1 kHz using Transkun v2."""
+    import torch
+    import soxr
+    from transkun.transcribe import readAudio
+    from transkun.Data import writeMidi
+
+    fs, audio = readAudio(in_audio)
+    if fs != model.fs:
+        audio = soxr.resample(audio, fs, model.fs)
+    x = torch.from_numpy(audio).to(device)
+    os.makedirs(os.path.dirname(os.path.abspath(out_midi)), exist_ok=True)
+    with torch.no_grad():
+        notes_est = model.transcribe(x, discardSecondHalf=False)
+    out_mid = writeMidi(notes_est)
+    out_mid.write(out_midi)
+    return audit_midi(out_midi, pedal_fixes=0)
 
 
 def main():
-    if len(sys.argv) < 3:
-        print("Usage: python transcribe_piano.py <input_audio> <output_midi>")
-        sys.exit(1)
+    parser = argparse.ArgumentParser(
+        description="Local GPU solo-piano audio-to-MIDI transcription (Transkun v2 default, ByteDance optional)."
+    )
+    parser.add_argument("input_audio", help="Input audio file (.m4a/.mp3/.wav/.flac)")
+    parser.add_argument("output_midi", help="Output MIDI file path")
+    parser.add_argument(
+        "--engine",
+        choices=["transkun", "bytedance"],
+        default="transkun",
+        help="Transcription engine: transkun (default, 44.1kHz Transformer+Semi-CRF) or bytedance (legacy 16kHz CRNN)",
+    )
+    args = parser.parse_args()
 
-    in_audio, out_midi = sys.argv[1], sys.argv[2]
+    in_audio, out_midi = args.input_audio, args.output_midi
+    t0 = time.time()
+
+    if args.engine == "transkun":
+        model, device = load_transkun_model()
+        stats = transcribe_with_transkun(model, device, in_audio, out_midi)
+        print(f"DONE [transkun] in {time.time()-t0:.1f}s | {stats}")
+        return
+
     tmp_wav = out_midi + ".tmp16k.wav"
     subprocess.run(
         ["ffmpeg", "-y", "-i", in_audio, "-ar", "16000", "-ac", "1", tmp_wav],
@@ -104,8 +173,7 @@ def main():
         return _orig_load(*args, **kwargs)
     torch.load = _compat_load
 
-    audio, sr = sf.read(tmp_wav, dtype="float32")
-    t0 = time.time()
+    audio, _ = sf.read(tmp_wav, dtype="float32")
     device = "cuda" if torch.cuda.is_available() else "cpu"
     transcriptor = PianoTranscription(device=device, checkpoint_path=MODEL_PATH)
     os.makedirs(os.path.dirname(os.path.abspath(out_midi)), exist_ok=True)
@@ -115,7 +183,7 @@ def main():
         os.remove(tmp_wav)
 
     stats = fix_late_pedal_chops(out_midi)
-    print(f"DONE in {time.time()-t0:.1f}s | {stats}")
+    print(f"DONE [bytedance] in {time.time()-t0:.1f}s | {stats}")
 
 
 if __name__ == "__main__":

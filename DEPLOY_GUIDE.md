@@ -12,10 +12,11 @@
 视频/音频源（B站音频流 / YouTube / 任意 yt-dlp 支持站点 / 本地音频）
     │  bit.exe (国内直连 -D) 或 yt-dlp
     ▼
-临时音频 (.m4a) ── ffmpeg 转 16kHz 单声道 .wav
+临时音频 (.m4a)
     │
     ▼
-ByteDance piano_transcription_inference (CUDA 常驻推理, ~164 MB 权重)
+Transkun v2 (默认主力, ISMIR 2024, 原生 44.1kHz, 内置权重仅 50.8 MB)
+  └─ 或 ByteDance piano_transcription_inference (--engine bytedance 备用, 164 MB)
     │
     ▼
 原始 88 键 MIDI (.mid)
@@ -77,12 +78,15 @@ sfizz_render.exe + Salamander Grand Piano V3 (48kHz/24-bit SFZ)
 # 假设 PY 指向已装有 torch+cuda 的 Python
 $PY = "python"  # 或 "<你的整合包>\python.exe"
 & $PY -m pip install -i https://pypi.tuna.tsinghua.edu.cn/simple `
-  piano_transcription_inference torchlibrosa mido librosa soundfile audioread
+  pretty-midi pydub moduleconf six importlib_resources soxr mido soundfile
+# 使用 --no-deps 安装 Transkun v2（连代码带内置权重仅 50.8 MB，不会覆盖 CUDA PyTorch）
+& $PY -m pip install --no-deps transkun
 ```
 
-### 2. 下载 ByteDance 钢琴扒谱权重（164 MB）
+### 2. （已免下！）默认 `Transkun v2` 内置预训练权重
 
-优先走国内镜像，避免直连海外源超时或 401/403：
+- **默认主力 `Transkun v2` 权重已随 `pip install --no-deps transkun` 一起内置（`pretrained/2.0.pt`，仅 `50.8 MB`），无需再手动下载权重文件！**
+- *可选备用*：如需使用老款 ByteDance CRNN 引擎（`--engine bytedance`），再单独下载 164 MB 权重到 `<BASE_DIR>\models\note_F1=0.9677_pedal_F1=0.9186.pth`：
 
 ```powershell
 New-Item -ItemType Directory -Force -Path "<BASE_DIR>\models" | Out-Null

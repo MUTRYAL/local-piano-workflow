@@ -1,6 +1,17 @@
-piano_transcription_inference>=0.0.5
-torchlibrosa>=0.1.0
+# Core runtime deps for default Transkun v2 engine (keep your existing CUDA PyTorch!)
+# Install Transkun v2 separately with --no-deps to avoid overwriting CUDA PyTorch:
+#   pip install --no-deps transkun
+pretty-midi>=0.2.10
+pydub>=0.25.1
+moduleconf>=0.1.4
+six>=1.16.0
+importlib_resources>=6.0.0
+soxr>=0.3.7
 mido>=1.3.0
-librosa>=0.10.0
 soundfile>=0.12.0
-audioread>=3.0.0
+
+# Optional legacy ByteDance CRNN engine (--engine bytedance):
+# piano_transcription_inference>=0.0.5
+# torchlibrosa>=0.1.0
+# librosa>=0.10.0
+# audioread>=3.0.0

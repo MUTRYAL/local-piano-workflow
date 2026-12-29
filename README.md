@@ -14,6 +14,7 @@
 
 ### 核心特性
 
+- **双引擎扒谱，默认主力 `Transkun v2`（ISMIR 2024）**：原生 **`44.1 kHz`** 高解析输入 + Transformer + Neural Semi-CRF 区间级解码，**连代码带内置预训练权重仅 `50.8 MB`**（开箱即用，无需另下权重文件！）。实测同一首高密度混响钢琴曲（`Neo-Aspect` 改编版，零后处理直出对比 ByteDance 2021）：总音符 `6,094 → 3,956`、**小二度半音冲突 `991 → 84`（-91.5%）**、**高音调外鬼音 `111 → 11`（-90.1%）**。同时保留 `--engine bytedance` 作为可选备用引擎。
 - **自建本地大曲库 + 按需从 MIDI 库渲染**：几十首到上千首钢琴曲都可以只存为极轻量的 MIDI 文件（500+ 首仅数 MB，远小于动辄数 GB 的 MP3），随时想听哪首再调用 `render_piano.py` 从本地 MIDI 库直接渲染出高解析 320k MP3，换新音源时也无需重新扒谱，一劳永逸。
 - **多平台音源通吃**：同时支持 **B 站**（`bit.exe -D --audio-only` 国内直连）、**YouTube 及任意 `yt-dlp` 支持的视频站点**，以及**本地音频文件**（`.m4a` / `.mp3` / `.wav` / `.flac`）。
 - **单进程常驻 GPU 批处理**：模型只加载一次到 CUDA，带 `state.json` 断点续跑（`batch_bili_to_midi.py`）；可选 `--render` 后台流水线并行渲染（默认关闭，GPU 扒下一首的同时 CPU 低优先级顺手渲上一首）。
@@ -44,12 +45,14 @@ local-piano-workflow/
 ### 快速开始
 
 1. 确保电脑已安装 Python 3.10+（含 **CUDA 版 PyTorch**）和 `ffmpeg`（已加入 `PATH`）。
-2. 安装轻量依赖（不要覆盖已有 CUDA PyTorch）：
+2. 安装轻量依赖（**不要覆盖已有 CUDA PyTorch**）：
    ```powershell
    pip install -r requirements.txt
+   pip install --no-deps transkun
    ```
-3. 下载 ByteDance 钢琴扒谱权重（~164 MB）到 `./models/note_F1=0.9677_pedal_F1=0.9186.pth`：
-   - 国内镜像：`https://hf-mirror.com/asigalov61/bytedance_piano_transcription/resolve/main/CRNN_note_F1%3D0.9677_pedal_F1%3D0.9186.pth`
+3. **默认 `Transkun v2` 已内置预训练权重（仅 `50.8 MB`），无需额外下载模型！**
+   - 如需切换老款 ByteDance CRNN 备用引擎（`--engine bytedance`），再单独下载 164 MB 权重到 `./models/note_F1=0.9677_pedal_F1=0.9186.pth`：
+     `https://hf-mirror.com/asigalov61/bytedance_piano_transcription/resolve/main/CRNN_note_F1%3D0.9677_pedal_F1%3D0.9186.pth`
 4. 按需选择一套 SFZ 钢琴音源（外加 `sfizz_render.exe`）：
    - **轻量快速体验（约 73 MB，推荐新手先装）**：斯坦威音乐厅三角钢琴 [`SplendidGrandPiano`](https://github.com/sfzinstruments/SplendidGrandPiano)，一条命令即可拉取：`git clone --depth 1 https://github.com/sfzinstruments/SplendidGrandPiano.git`
    - **高解析主力进阶（约 1.2 GB，16 力度层 + 释放音/踏板声）**：`SalamanderGrandPianoV3_48khz24bit` (SFZ)
@@ -87,6 +90,7 @@ Battle-tested across **500+ tracks** on a single RTX 4070 Laptop 8GB GPU (~14–
 
 ### Features
 
+- **Dual-engine transcription, powered by `Transkun v2` (ISMIR 2024) by default**: Native **`44.1 kHz`** input with a non-hierarchical Transformer + Neural Semi-CRF interval decoder. **Only `50.8 MB` total with bundled pretrained weights**—no separate checkpoint download required! Real-world benchmark on a dense, reverberant piano cover (*Neo-Aspect* arrange, zero post-processing vs ByteDance 2021): note count `6,094 → 3,956`, **minor-2nd clashes `991 → 84` (-91.5%)**, **high-register out-of-key ghost notes `111 → 11` (-90.1%)**. The legacy ByteDance CRNN engine remains available via `--engine bytedance`.
 - **Build a large local MIDI library & render on demand**: Store hundreds or thousands of solo-piano pieces as ultra-lightweight MIDI files (500+ tracks take only a few MB instead of gigabytes of MP3s). Render any track directly from your local MIDI library via `render_piano.py` whenever you want to listen—and upgrade to better SFZ soundfonts later without ever re-transcribing.
 - **Multi-platform audio support**: Works with **Bilibili** (`bit.exe -D --audio-only`), **YouTube and any `yt-dlp`-supported site**, and **local audio files** (`.m4a` / `.mp3` / `.wav` / `.flac`).
 - **Persistent-GPU batch processing**: Loads the ByteDance model into CUDA once and supports resumable progress tracking via `state.json` (`batch_bili_to_midi.py`); optional `--render` enables background CPU parallel rendering (off by default, renders track N at low priority while the GPU transcribes track N+1).
@@ -117,12 +121,14 @@ local-piano-workflow/
 ### Quick Start
 
 1. Ensure you have Python 3.10+ (with **CUDA-enabled PyTorch**) and `ffmpeg` available in `PATH`.
-2. Install lightweight dependencies (without overwriting your existing CUDA PyTorch):
+2. Install lightweight dependencies (**without overwriting your existing CUDA PyTorch**):
    ```powershell
    pip install -r requirements.txt
+   pip install --no-deps transkun
    ```
-3. Download the ByteDance piano transcription checkpoint (~164 MB) to `./models/note_F1=0.9677_pedal_F1=0.9186.pth`:
-   - Mirror: `https://hf-mirror.com/asigalov61/bytedance_piano_transcription/resolve/main/CRNN_note_F1%3D0.9677_pedal_F1%3D0.9186.pth`
+3. **`Transkun v2` ships with bundled weights (`50.8 MB` total) — no extra model download needed!**
+   - *(Optional)* To use the legacy ByteDance CRNN engine (`--engine bytedance`), download the 164 MB checkpoint to `./models/note_F1=0.9677_pedal_F1=0.9186.pth`:
+     `https://hf-mirror.com/asigalov61/bytedance_piano_transcription/resolve/main/CRNN_note_F1%3D0.9677_pedal_F1%3D0.9186.pth`
 4. Choose an SFZ piano library (plus `sfizz_render.exe`):
    - **Lightweight quick-start (~73 MB, recommended first try)**: Steinway concert grand [`SplendidGrandPiano`](https://github.com/sfzinstruments/SplendidGrandPiano) — clone in seconds: `git clone --depth 1 https://github.com/sfzinstruments/SplendidGrandPiano.git`
    - **High-resolution flagship (~1.2 GB, 16 velocity layers + release/pedal noises)**: `SalamanderGrandPianoV3_48khz24bit` (SFZ)

@@ -10,7 +10,7 @@ import subprocess
 import sys
 import threading
 import time
-from transcribe_piano import fix_late_pedal_chops
+from transcribe_piano import fix_late_pedal_chops, load_transkun_model, transcribe_with_transkun
 
 BELOW_NORMAL = 0x00004000
 try:
@@ -105,10 +105,16 @@ def main():
     parser.add_argument("limit", nargs="?", type=int, default=0, help="Optional max number of pending tracks to process")
     parser.add_argument("--render", action="store_true", help="Enable background CPU parallel rendering to 320k MP3 (default: off)")
     parser.add_argument("--render-dir", default=None, help="Optional output directory for rendered MP3 files (defaults to alongside each MIDI)")
+    parser.add_argument(
+        "--engine",
+        choices=["transkun", "bytedance"],
+        default="transkun",
+        help="Transcription engine: transkun (default, 44.1kHz Transformer+Semi-CRF) or bytedance (legacy 16kHz CRNN)",
+    )
     args = parser.parse_args()
 
     tasks_path, state_path, limit = args.tasks_json, args.state_json, args.limit
-    enable_render, render_dir = args.render, args.render_dir
+    enable_render, render_dir, engine = args.render, args.render_dir, args.engine
 
     with open(tasks_path, "r", encoding="utf-8") as f:
         tasks = json.load(f)
@@ -133,7 +139,7 @@ def main():
         pending = pending[:limit]
 
     print(
-        f"BATCH START | total={len(tasks)} | pending={len(pending)} | done={len(state['done'])} | render={enable_render}",
+        f"BATCH START | engine={engine} | total={len(tasks)} | pending={len(pending)} | done={len(state['done'])} | render={enable_render}",
         flush=True,
     )
     if not pending:
@@ -167,17 +173,24 @@ def main():
             print(f"[RENDER FAIL] {k}: {str(re_err)[:120]}", flush=True)
 
     import torch
-    import soundfile as sf
-    from piano_transcription_inference import PianoTranscription
+    tk_model = None
+    tk_device = None
+    transcriptor = None
+    sf = None
+    if engine == "transkun":
+        tk_model, tk_device = load_transkun_model()
+    else:
+        import soundfile as sf
+        from piano_transcription_inference import PianoTranscription
 
-    _orig_load = torch.load
-    def _compat_load(*args, **kwargs):
-        kwargs.setdefault("weights_only", False)
-        return _orig_load(*args, **kwargs)
-    torch.load = _compat_load
+        _orig_load = torch.load
+        def _compat_load(*args, **kwargs):
+            kwargs.setdefault("weights_only", False)
+            return _orig_load(*args, **kwargs)
+        torch.load = _compat_load
 
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    transcriptor = PianoTranscription(device=device, checkpoint_path=MODEL_PATH)
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+        transcriptor = PianoTranscription(device=device, checkpoint_path=MODEL_PATH)
 
     ok_cnt = rej_cnt = fail_cnt = 0
     t_batch = time.time()
@@ -191,17 +204,21 @@ def main():
             t0 = time.time()
             try:
                 in_audio = download_audio(t, key)
-                subprocess.run(
-                    ["ffmpeg", "-y", "-i", in_audio, "-ar", "16000", "-ac", "1", tmp_wav],
-                    capture_output=True, check=True, creationflags=BELOW_NORMAL,
-                )
-                audio, sr = sf.read(tmp_wav, dtype="float32")
-                dur_audio = len(audio) / float(sr)
-                if dur_audio < 25:
-                    with state_lock:
-                        state["rejected"][key] = {"reason": f"too_short({dur_audio:.1f}s)", "title": title, "category": cat}
-                    rej_cnt += 1
+                if engine == "transkun":
+                    os.makedirs(os.path.dirname(os.path.abspath(out_midi)), exist_ok=True)
+                    stats = transcribe_with_transkun(tk_model, tk_device, in_audio, out_midi)
                 else:
+                    subprocess.run(
+                        ["ffmpeg", "-y", "-i", in_audio, "-ar", "16000", "-ac", "1", tmp_wav],
+                        capture_output=True, check=True, creationflags=BELOW_NORMAL,
+                    )
+                    audio, sr = sf.read(tmp_wav, dtype="float32")
+                    dur_audio = len(audio) / float(sr)
+                    if dur_audio < 25:
+                        with state_lock:
+                            state["rejected"][key] = {"reason": f"too_short({dur_audio:.1f}s)", "title": title, "category": cat}
+                        rej_cnt += 1
+                        continue
                     os.makedirs(os.path.dirname(os.path.abspath(out_midi)), exist_ok=True)
                     old_stdout = sys.stdout
                     sys.stdout = open(os.devnull, "w")
@@ -210,23 +227,23 @@ def main():
                     finally:
                         sys.stdout.close()
                         sys.stdout = old_stdout
-
                     stats = fix_late_pedal_chops(out_midi)
-                    if stats["notes"] < 300 or stats["range"] < 30 or stats["dur"] < 30:
-                        if os.path.exists(out_midi):
-                            os.remove(out_midi)
-                        with state_lock:
-                            state["rejected"][key] = {"reason": "low_quality", "stats": stats, "title": title, "category": cat}
-                        rej_cnt += 1
-                        print(f"[{idx}/{len(pending)}] REJECT {key} | {stats}", flush=True)
-                    else:
-                        with state_lock:
-                            state["done"][key] = {"out_midi": out_midi, "stats": stats, "title": title, "category": cat}
-                        ok_cnt += 1
-                        print(f"[{idx}/{len(pending)}] OK {key} ({time.time()-t0:.1f}s) | {os.path.basename(out_midi)}", flush=True)
-                        if render_pool is not None:
-                            out_mp3 = resolve_out_mp3(t, out_midi, render_dir)
-                            render_pool.submit(_bg_render, key, out_midi, out_mp3)
+
+                if stats["notes"] < 300 or stats["range"] < 30 or stats["dur"] < 30:
+                    if os.path.exists(out_midi):
+                        os.remove(out_midi)
+                    with state_lock:
+                        state["rejected"][key] = {"reason": "low_quality", "stats": stats, "title": title, "category": cat}
+                    rej_cnt += 1
+                    print(f"[{idx}/{len(pending)}] REJECT {key} | {stats}", flush=True)
+                else:
+                    with state_lock:
+                        state["done"][key] = {"out_midi": out_midi, "stats": stats, "engine": engine, "title": title, "category": cat}
+                    ok_cnt += 1
+                    print(f"[{idx}/{len(pending)}] OK {key} ({time.time()-t0:.1f}s) | {os.path.basename(out_midi)}", flush=True)
+                    if render_pool is not None:
+                        out_mp3 = resolve_out_mp3(t, out_midi, render_dir)
+                        render_pool.submit(_bg_render, key, out_midi, out_mp3)
             except Exception as e:
                 with state_lock:
                     state["failed"][key] = {"error": str(e)[:200], "title": title, "category": cat}
