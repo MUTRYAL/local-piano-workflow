@@ -1,4 +1,4 @@
-# 本地 GPU 钢琴扒谱与高解析渲染管线 · 一键部署手册（Agent-Ready）
+# 本地 GPU 钢琴扒谱与高解析渲染工作流 · 一键部署手册（Agent-Ready）
 
 > **适用对象**：想在自己的 Windows + NVIDIA GPU 电脑上，让任意 AI Agent（Antigravity / Claude Code / Codex / Cursor 等）快速搭建一套**「零 API 费用、纯本地运行、高保真真钢琴 MIDI 扒谱与渲染」**工作流的人。
 >
@@ -6,7 +6,7 @@
 
 ---
 
-## 一、管线总览
+## 一、工作流总览
 
 ```text
 视频/音频源（B站音频流 / YouTube / 任意 yt-dlp 支持站点 / 本地音频）
@@ -362,7 +362,7 @@ if __name__ == "__main__":
 把本文档发给你的 AI，再补下面这段话就能自动开搭：
 
 ```text
-请严格按照这份文档在我的电脑上部署本地 GPU 钢琴扒谱与渲染管线：
+请严格按照这份文档在我的电脑上部署本地 GPU 钢琴扒谱与渲染工作流：
 1. 先检查我电脑的 NVIDIA GPU、已有的 Python/CUDA PyTorch 环境、ffmpeg 和磁盘剩余空间；
 2. 在我指定的目录下建立 models/ sfz/ tools/ library/ output/ 结构；
 3. 不覆盖我已有的 CUDA PyTorch，安装 piano_transcription_inference 等轻量依赖；
