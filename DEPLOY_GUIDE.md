@@ -93,7 +93,9 @@ curl.exe -L -o "<BASE_DIR>\models\note_F1=0.9677_pedal_F1=0.9186.pth" `
 ### 3. 准备渲染器与音源
 
 - **`sfizz_render.exe`**：从 [sfztools/sfizz GitHub Releases](https://github.com/sfztools/sfizz/releases) 下载 Windows x64 发行包并解压。
-- **Salamander Grand Piano V3 (48kHz / 24-bit SFZ)**：从 FreePats / SFZ Instruments 下载 `SalamanderGrandPianoV3_48khz24bit` 并解压（约 1.2 GB）。
+- **SFZ 钢琴音源（二选一，新手推荐先装轻量款！）**：
+  - **轻量快速体验档（约 73 MB）**：开源斯坦威音乐厅三角钢琴 [`sfzinstruments/SplendidGrandPiano`](https://github.com/sfzinstruments/SplendidGrandPiano)，直接 `git clone --depth 1 https://github.com/sfzinstruments/SplendidGrandPiano.git` 即可十几秒开用，不用一上来下几 G 音源；使用时通过环境变量 `SALAMANDER_SFZ` 指向 `Splendid Grand Piano.sfz`。
+  - **主力高解析发烧档（约 1.2 GB）**：`SalamanderGrandPianoV3_48khz24bit`（16 力度层 + 琴键释放与踏板机械噪声，动态最细腻），从 FreePats / SFZ Instruments 下载解压。
 - **`ffmpeg`**：确保 `ffmpeg` 已加入系统 `PATH`（`ffmpeg -version` 有输出）。
 - **音频下载器**：B 站推荐 `bit.exe`（支持 `-D --audio-only` 国内直连）；**YouTube 及其他平台**推荐 `yt-dlp`（如 `yt-dlp -x --audio-format m4a --no-playlist -o "input.%(ext)s" "<URL>"`）。
 
