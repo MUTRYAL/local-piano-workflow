@@ -1,8 +1,15 @@
 [
   {
     "bvid": "BV1xxxxxxxxx",
-    "out_midi": "./library/example_song.mid",
-    "category": "example",
-    "title": "Example Solo Piano Cover"
+    "out_midi": "./library/bilibili_example.mid",
+    "category": "example_bilibili",
+    "title": "Bilibili Solo Piano Cover Example"
+  },
+  {
+    "url": "https://www.youtube.com/watch?v=VIDEO_ID",
+    "id": "yt_VIDEO_ID",
+    "out_midi": "./library/youtube_example.mid",
+    "category": "example_youtube",
+    "title": "YouTube Solo Piano Cover Example"
   }
 ]
