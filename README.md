@@ -47,7 +47,9 @@ local-piano-pipeline/
    ```
 3. 下载 ByteDance 钢琴扒谱权重（~164 MB）到 `./models/note_F1=0.9677_pedal_F1=0.9186.pth`：
    - 国内镜像：`https://hf-mirror.com/asigalov61/bytedance_piano_transcription/resolve/main/CRNN_note_F1%3D0.9677_pedal_F1%3D0.9186.pth`
-4. 下载 `sfizz_render.exe` 与 `SalamanderGrandPianoV3_48khz24bit` (SFZ)。
+4. 按需选择一套 SFZ 钢琴音源（外加 `sfizz_render.exe`）：
+   - **轻量快速体验（约 73 MB，推荐新手先装）**：斯坦威音乐厅三角钢琴 [`SplendidGrandPiano`](https://github.com/sfzinstruments/SplendidGrandPiano)，一条命令即可拉取：`git clone --depth 1 https://github.com/sfzinstruments/SplendidGrandPiano.git`
+   - **高解析主力进阶（约 1.2 GB，16 力度层 + 释放音/踏板声）**：`SalamanderGrandPianoV3_48khz24bit` (SFZ)
 5. 按音源选择对应命令：
    ```powershell
    # 本地音频直接扒谱 + 渲染
@@ -111,7 +113,9 @@ local-piano-pipeline/
    ```
 3. Download the ByteDance piano transcription checkpoint (~164 MB) to `./models/note_F1=0.9677_pedal_F1=0.9186.pth`:
    - Mirror: `https://hf-mirror.com/asigalov61/bytedance_piano_transcription/resolve/main/CRNN_note_F1%3D0.9677_pedal_F1%3D0.9186.pth`
-4. Download `sfizz_render.exe` and `SalamanderGrandPianoV3_48khz24bit` (SFZ).
+4. Choose an SFZ piano library (plus `sfizz_render.exe`):
+   - **Lightweight quick-start (~73 MB, recommended first try)**: Steinway concert grand [`SplendidGrandPiano`](https://github.com/sfzinstruments/SplendidGrandPiano) — clone in seconds: `git clone --depth 1 https://github.com/sfzinstruments/SplendidGrandPiano.git`
+   - **High-resolution flagship (~1.2 GB, 16 velocity layers + release/pedal noises)**: `SalamanderGrandPianoV3_48khz24bit` (SFZ)
 5. Run transcription & rendering depending on your source:
    ```powershell
    # Local audio file
