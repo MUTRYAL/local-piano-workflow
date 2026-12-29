@@ -1,3 +1,5 @@
+import argparse
+from concurrent.futures import ThreadPoolExecutor
 import ctypes
 import gc
 import glob
@@ -6,6 +8,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 from transcribe_piano import fix_late_pedal_chops
 
@@ -84,18 +87,34 @@ def download_audio(t: dict, key: str) -> str:
     raise RuntimeError(f"Download failed for {key}")
 
 
-def main():
-    if len(sys.argv) < 3:
-        print("Usage: python batch_bili_to_midi.py <tasks.json> <state.json> [limit]")
-        sys.exit(1)
+def resolve_out_mp3(t: dict, out_midi: str, render_dir: str | None) -> str:
+    if t.get("out_mp3"):
+        return t["out_mp3"]
+    base_name = os.path.splitext(os.path.basename(out_midi))[0] + ".mp3"
+    if render_dir:
+        return os.path.join(render_dir, base_name)
+    return os.path.join(os.path.dirname(os.path.abspath(out_midi)), base_name)
 
-    tasks_path, state_path = sys.argv[1], sys.argv[2]
-    limit = int(sys.argv[3]) if len(sys.argv) >= 4 else 0
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Persistent-GPU batch piano transcription (Bilibili bvid + YouTube/generic url) with optional parallel SFZ rendering."
+    )
+    parser.add_argument("tasks_json", help="Path to tasks.json manifest")
+    parser.add_argument("state_json", help="Path to resumable state.json file")
+    parser.add_argument("limit", nargs="?", type=int, default=0, help="Optional max number of pending tracks to process")
+    parser.add_argument("--render", action="store_true", help="Enable background CPU parallel rendering to 320k MP3 (default: off)")
+    parser.add_argument("--render-dir", default=None, help="Optional output directory for rendered MP3 files (defaults to alongside each MIDI)")
+    args = parser.parse_args()
+
+    tasks_path, state_path, limit = args.tasks_json, args.state_json, args.limit
+    enable_render, render_dir = args.render, args.render_dir
 
     with open(tasks_path, "r", encoding="utf-8") as f:
         tasks = json.load(f)
 
     state = load_state(state_path)
+    state_lock = threading.Lock()
     pending = []
     for t in tasks:
         key = task_key(t)
@@ -113,9 +132,39 @@ def main():
     if limit > 0:
         pending = pending[:limit]
 
-    print(f"BATCH START | total={len(tasks)} | pending={len(pending)} | done={len(state['done'])}", flush=True)
+    print(
+        f"BATCH START | total={len(tasks)} | pending={len(pending)} | done={len(state['done'])} | render={enable_render}",
+        flush=True,
+    )
     if not pending:
         return
+
+    render_fn = None
+    render_pool = None
+    render_stats = {"ok": 0, "fail": 0}
+    if enable_render:
+        from render_piano import render_midi_to_mp3 as render_fn
+        render_pool = ThreadPoolExecutor(max_workers=1)
+
+    def _bg_render(k: str, midi_path: str, mp3_path: str):
+        t_r = time.time()
+        tmp_prefix = os.path.join(TMP_DIR, f"_r_{k}")
+        try:
+            info = render_fn(midi_path, mp3_path, tmp_prefix=tmp_prefix)
+            with state_lock:
+                if k in state["done"]:
+                    state["done"][k]["out_mp3"] = mp3_path
+                    state["done"][k].pop("render_error", None)
+                save_state(state_path, state)
+                render_stats["ok"] += 1
+            print(f"[RENDER OK] {k} ({time.time()-t_r:.1f}s) {info['size_mb']:.2f} MB | {os.path.basename(mp3_path)}", flush=True)
+        except Exception as re_err:
+            with state_lock:
+                if k in state["done"]:
+                    state["done"][k]["render_error"] = str(re_err)[:200]
+                save_state(state_path, state)
+                render_stats["fail"] += 1
+            print(f"[RENDER FAIL] {k}: {str(re_err)[:120]}", flush=True)
 
     import torch
     import soundfile as sf
@@ -133,64 +182,78 @@ def main():
     ok_cnt = rej_cnt = fail_cnt = 0
     t_batch = time.time()
 
-    for idx, (key, t) in enumerate(pending, 1):
-        out_midi = t["out_midi"]
-        title, cat = t.get("title", ""), t.get("category", "")
-        in_audio = None
-        tmp_wav = os.path.join(TMP_DIR, f"_{key}_16k.wav")
-        t0 = time.time()
-        try:
-            in_audio = download_audio(t, key)
-            subprocess.run(
-                ["ffmpeg", "-y", "-i", in_audio, "-ar", "16000", "-ac", "1", tmp_wav],
-                capture_output=True, check=True, creationflags=BELOW_NORMAL,
-            )
-            audio, sr = sf.read(tmp_wav, dtype="float32")
-            dur_audio = len(audio) / float(sr)
-            if dur_audio < 25:
-                state["rejected"][key] = {"reason": f"too_short({dur_audio:.1f}s)", "title": title, "category": cat}
-                rej_cnt += 1
-            else:
-                os.makedirs(os.path.dirname(os.path.abspath(out_midi)), exist_ok=True)
-                old_stdout = sys.stdout
-                sys.stdout = open(os.devnull, "w")
-                try:
-                    transcriptor.transcribe(audio, out_midi)
-                finally:
-                    sys.stdout.close()
-                    sys.stdout = old_stdout
-
-                stats = fix_late_pedal_chops(out_midi)
-                if stats["notes"] < 300 or stats["range"] < 30 or stats["dur"] < 30:
-                    if os.path.exists(out_midi):
-                        os.remove(out_midi)
-                    state["rejected"][key] = {"reason": "low_quality", "stats": stats, "title": title, "category": cat}
+    try:
+        for idx, (key, t) in enumerate(pending, 1):
+            out_midi = t["out_midi"]
+            title, cat = t.get("title", ""), t.get("category", "")
+            in_audio = None
+            tmp_wav = os.path.join(TMP_DIR, f"_{key}_16k.wav")
+            t0 = time.time()
+            try:
+                in_audio = download_audio(t, key)
+                subprocess.run(
+                    ["ffmpeg", "-y", "-i", in_audio, "-ar", "16000", "-ac", "1", tmp_wav],
+                    capture_output=True, check=True, creationflags=BELOW_NORMAL,
+                )
+                audio, sr = sf.read(tmp_wav, dtype="float32")
+                dur_audio = len(audio) / float(sr)
+                if dur_audio < 25:
+                    with state_lock:
+                        state["rejected"][key] = {"reason": f"too_short({dur_audio:.1f}s)", "title": title, "category": cat}
                     rej_cnt += 1
-                    print(f"[{idx}/{len(pending)}] REJECT {key} | {stats}", flush=True)
                 else:
-                    state["done"][key] = {"out_midi": out_midi, "stats": stats, "title": title, "category": cat}
-                    ok_cnt += 1
-                    print(f"[{idx}/{len(pending)}] OK {key} ({time.time()-t0:.1f}s) | {os.path.basename(out_midi)}", flush=True)
-        except Exception as e:
-            state["failed"][key] = {"error": str(e)[:200], "title": title, "category": cat}
-            fail_cnt += 1
-            print(f"[{idx}/{len(pending)}] FAIL {key}: {str(e)[:120]}", flush=True)
-        finally:
-            for p in (in_audio, tmp_wav):
-                if p and os.path.exists(p):
+                    os.makedirs(os.path.dirname(os.path.abspath(out_midi)), exist_ok=True)
+                    old_stdout = sys.stdout
+                    sys.stdout = open(os.devnull, "w")
                     try:
-                        os.remove(p)
-                    except Exception:
-                        pass
-            save_state(state_path, state)
+                        transcriptor.transcribe(audio, out_midi)
+                    finally:
+                        sys.stdout.close()
+                        sys.stdout = old_stdout
 
-        if idx % 20 == 0:
-            gc.collect()
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
-        time.sleep(1.2)
+                    stats = fix_late_pedal_chops(out_midi)
+                    if stats["notes"] < 300 or stats["range"] < 30 or stats["dur"] < 30:
+                        if os.path.exists(out_midi):
+                            os.remove(out_midi)
+                        with state_lock:
+                            state["rejected"][key] = {"reason": "low_quality", "stats": stats, "title": title, "category": cat}
+                        rej_cnt += 1
+                        print(f"[{idx}/{len(pending)}] REJECT {key} | {stats}", flush=True)
+                    else:
+                        with state_lock:
+                            state["done"][key] = {"out_midi": out_midi, "stats": stats, "title": title, "category": cat}
+                        ok_cnt += 1
+                        print(f"[{idx}/{len(pending)}] OK {key} ({time.time()-t0:.1f}s) | {os.path.basename(out_midi)}", flush=True)
+                        if render_pool is not None:
+                            out_mp3 = resolve_out_mp3(t, out_midi, render_dir)
+                            render_pool.submit(_bg_render, key, out_midi, out_mp3)
+            except Exception as e:
+                with state_lock:
+                    state["failed"][key] = {"error": str(e)[:200], "title": title, "category": cat}
+                fail_cnt += 1
+                print(f"[{idx}/{len(pending)}] FAIL {key}: {str(e)[:120]}", flush=True)
+            finally:
+                for p in (in_audio, tmp_wav):
+                    if p and os.path.exists(p):
+                        try:
+                            os.remove(p)
+                        except Exception:
+                            pass
+                with state_lock:
+                    save_state(state_path, state)
 
-    print(f"BATCH DONE | ok={ok_cnt} rej={rej_cnt} fail={fail_cnt} | elapsed={(time.time()-t_batch)/60:.1f}m", flush=True)
+            if idx % 20 == 0:
+                gc.collect()
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+            time.sleep(1.2)
+    finally:
+        if render_pool is not None:
+            print("Waiting for background render queue to finish...", flush=True)
+            render_pool.shutdown(wait=True)
+
+    render_msg = f" | rendered={render_stats['ok']} render_fail={render_stats['fail']}" if enable_render else ""
+    print(f"BATCH DONE | ok={ok_cnt} rej={rej_cnt} fail={fail_cnt}{render_msg} | elapsed={(time.time()-t_batch)/60:.1f}m", flush=True)
 
 
 if __name__ == "__main__":

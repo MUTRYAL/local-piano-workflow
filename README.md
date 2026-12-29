@@ -15,7 +15,7 @@
 ### 核心特性
 
 - **多平台音源通吃**：同时支持 **B 站**（`bit.exe -D --audio-only` 国内直连）、**YouTube 及任意 `yt-dlp` 支持的视频站点**，以及**本地音频文件**（`.m4a` / `.mp3` / `.wav` / `.flac`）。
-- **单进程常驻 GPU 批处理**：模型只加载一次到 CUDA，带 `state.json` 断点续跑（`batch_bili_to_midi.py`）。
+- **单进程常驻 GPU 批处理**：模型只加载一次到 CUDA，带 `state.json` 断点续跑（`batch_bili_to_midi.py`）；可选 `--render` 后台流水线并行渲染（默认关闭，GPU 扒下一首的同时 CPU 低优先级顺手渲上一首）。
 - **防晚抬踏板切音修复**：自动将落在 `note_on` 之后 `1..45 ms` 的 `CC64=0` 抬踏板事件前移到 `note_on` 之前 `20 ms`，消除闷音与卡顿感。
 - **质量门禁**：自动拦截非纯钢琴 / 残缺 / 极短曲目（`notes < 300`、`pitch_range < 30st` 或 `duration < 30s`）。
 - **低优先级防耳机爆音**：Windows 下自动设置 `BELOW_NORMAL`（`0x00004000`）优先级，挂机批量跑也不会拖爆 USB 耳机。
@@ -62,6 +62,10 @@ local-piano-workflow/
 
    # 批量任务（tasks.json 中同时支持 B 站 bvid 和 YouTube/其他平台 url）
    python batch_bili_to_midi.py examples/tasks.example.json state.json
+
+   # 批量任务 + 后台 CPU 并行渲染 320k MP3（可选开关，默认关闭）
+   python batch_bili_to_midi.py examples/tasks.example.json state.json --render
+   python batch_bili_to_midi.py examples/tasks.example.json state.json --render --render-dir ./output_mp3
    ```
 
 ### 开源协议
@@ -81,7 +85,7 @@ Battle-tested across **500+ tracks** on a single RTX 4070 Laptop 8GB GPU (~14–
 ### Features
 
 - **Multi-platform audio support**: Works with **Bilibili** (`bit.exe -D --audio-only`), **YouTube and any `yt-dlp`-supported site**, and **local audio files** (`.m4a` / `.mp3` / `.wav` / `.flac`).
-- **Persistent-GPU batch processing**: Loads the ByteDance model into CUDA once and supports resumable progress tracking via `state.json` (`batch_bili_to_midi.py`).
+- **Persistent-GPU batch processing**: Loads the ByteDance model into CUDA once and supports resumable progress tracking via `state.json` (`batch_bili_to_midi.py`); optional `--render` enables background CPU parallel rendering (off by default, renders track N at low priority while the GPU transcribes track N+1).
 - **Anti-pedal-chop post-processing**: Automatically shifts late `CC64=0` pedal-lift events occurring `1..45 ms` after a `note_on` to `20 ms` before it, eliminating muffled chords and clicks.
 - **Quality gate**: Automatically rejects non-piano, broken, or overly short tracks (`notes < 300`, `pitch_range < 30st`, or `duration < 30s`).
 - **Headset-safe low priority**: Runs inference and rendering at `BELOW_NORMAL` priority on Windows (`0x00004000`) to prevent USB audio crackling during large batches.
@@ -128,6 +132,10 @@ local-piano-workflow/
 
    # Batch mode (supports both Bilibili bvid and YouTube/generic url in tasks.json)
    python batch_bili_to_midi.py examples/tasks.example.json state.json
+
+   # Batch mode + background CPU parallel rendering to 320k MP3 (optional, off by default)
+   python batch_bili_to_midi.py examples/tasks.example.json state.json --render
+   python batch_bili_to_midi.py examples/tasks.example.json state.json --render --render-dir ./output_mp3
    ```
 
 ### License
