@@ -1,0 +1,16 @@
+models/
+sfz/
+tools/
+library/
+output/
+tmp_audio/
+*.m4a
+*.wav
+*.mp3
+*.mid
+*.pth
+*.tmp
+state.json
+__pycache__/
+*.pyc
+.env
