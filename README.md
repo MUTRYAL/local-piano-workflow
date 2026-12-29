@@ -1,4 +1,4 @@
-# Local Piano Pipeline
+# Local Piano Workflow
 
 **[简体中文](#简体中文) | [English](#english)**
 
@@ -6,7 +6,7 @@
 
 ## 简体中文
 
-**本地 GPU 钢琴扒谱与高解析渲染管线（零 API 费用 · 纯本地运行 · Agent-Ready）**
+**本地 GPU 钢琴扒谱与高解析渲染工作流（零 API 费用 · 纯本地运行 · Agent-Ready）**
 
 将任意纯钢琴视频或音频（**不仅限于 B 站，YouTube 以及所有 `yt-dlp` 支持的平台、本地音频文件都支持**）快速扒成带真实力度动态与延音踏板的 88 键真钢琴 MIDI，自动修复晚抬踏板切音后，使用 **Salamander Grand Piano V3 (48kHz / 24-bit)** 渲染出温润通透的 320 kbps MP3 成品。
 
@@ -25,7 +25,7 @@
 ### 仓库结构
 
 ```text
-local-piano-pipeline/
+local-piano-workflow/
 ├── README.md                    # 中英完整对等双语说明
 ├── DEPLOY_GUIDE.md              # 详细中文部署手册 & AI Agent 一键部署 Prompt
 ├── requirements.txt             # 轻量依赖（不覆盖已有 CUDA PyTorch）
@@ -72,7 +72,7 @@ MIT — 第三方预训练模型权重、SFZ 采样音源与受版权保护的�
 
 ## English
 
-**Local GPU Solo-Piano Audio-to-MIDI & High-Resolution SFZ Rendering Pipeline (Zero API Cost · Fully Local · Agent-Ready)**
+**Local GPU Solo-Piano Audio-to-MIDI & High-Resolution SFZ Rendering Workflow (Zero API Cost · Fully Local · Agent-Ready)**
 
 Transcribe clean solo-piano videos or audio from **Bilibili, YouTube, any `yt-dlp`-supported platform, or local audio files** into expressive 88-key MIDI files with real velocity dynamics and sustain pedal events, automatically fix late-pedal-chop artifacts, and render warm 320 kbps MP3 previews via `sfizz_render` + **Salamander Grand Piano V3 (48kHz / 24-bit)**.
 
@@ -91,7 +91,7 @@ Battle-tested across **500+ tracks** on a single RTX 4070 Laptop 8GB GPU (~14–
 ### Repository Layout
 
 ```text
-local-piano-pipeline/
+local-piano-workflow/
 ├── README.md                    # Full bilingual documentation (Chinese & English)
 ├── DEPLOY_GUIDE.md              # Detailed setup guide & AI Agent prompt (Chinese)
 ├── requirements.txt             # Lightweight deps (keep your existing CUDA PyTorch)
