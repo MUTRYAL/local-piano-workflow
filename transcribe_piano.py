@@ -130,7 +130,7 @@ def transcribe_with_transkun(model, device: str, in_audio: str, out_midi: str) -
         notes_est = model.transcribe(x, discardSecondHalf=False)
     out_mid = writeMidi(notes_est)
     out_mid.write(out_midi)
-    return audit_midi(out_midi, pedal_fixes=0)
+    return fix_late_pedal_chops(out_midi)
 
 
 def main():
