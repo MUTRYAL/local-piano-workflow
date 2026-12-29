@@ -1,0 +1,8 @@
+[
+  {
+    "bvid": "BV1xxxxxxxxx",
+    "out_midi": "./library/example_song.mid",
+    "category": "example",
+    "title": "Example Solo Piano Cover"
+  }
+]
