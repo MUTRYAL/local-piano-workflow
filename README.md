@@ -14,8 +14,11 @@
 
 ### 核心特性
 
+- **自建本地大曲库 + 按需从 MIDI 库渲染**：几十首到上千首钢琴曲都可以只存为极轻量的 MIDI 文件（500+ 首仅数 MB，远小于动辄数 GB 的 MP3），随时想听哪首再调用 `render_piano.py` 从本地 MIDI 库直接渲染出高解析 320k MP3，换新音源时也无需重新扒谱，一劳永逸。
 - **多平台音源通吃**：同时支持 **B 站**（`bit.exe -D --audio-only` 国内直连）、**YouTube 及任意 `yt-dlp` 支持的视频站点**，以及**本地音频文件**（`.m4a` / `.mp3` / `.wav` / `.flac`）。
 - **单进程常驻 GPU 批处理**：模型只加载一次到 CUDA，带 `state.json` 断点续跑（`batch_bili_to_midi.py`）；可选 `--render` 后台流水线并行渲染（默认关闭，GPU 扒下一首的同时 CPU 低优先级顺手渲上一首）。
+  - **关闭 `--render`（默认，推荐建库）**：适合一次性批量囤几十～几百首打造轻量本地 MIDI 大曲库，最省硬盘、最不占 CPU，后续想听哪首直接从本地 MIDI 库单独渲染。
+  - **开启 `--render`（适合小批直听）**：适合一次扒几首～十来首、想直接拿到 320k MP3 成品塞进播放器或发给朋友听的场景，省去跑第二遍命令的操作。
 - **防晚抬踏板切音修复**：自动将落在 `note_on` 之后 `1..45 ms` 的 `CC64=0` 抬踏板事件前移到 `note_on` 之前 `20 ms`，消除闷音与卡顿感。
 - **质量门禁**：自动拦截非纯钢琴 / 残缺 / 极短曲目（`notes < 300`、`pitch_range < 30st` 或 `duration < 30s`）。
 - **低优先级防耳机爆音**：Windows 下自动设置 `BELOW_NORMAL`（`0x00004000`）优先级，挂机批量跑也不会拖爆 USB 耳机。
@@ -84,8 +87,11 @@ Battle-tested across **500+ tracks** on a single RTX 4070 Laptop 8GB GPU (~14–
 
 ### Features
 
+- **Build a large local MIDI library & render on demand**: Store hundreds or thousands of solo-piano pieces as ultra-lightweight MIDI files (500+ tracks take only a few MB instead of gigabytes of MP3s). Render any track directly from your local MIDI library via `render_piano.py` whenever you want to listen—and upgrade to better SFZ soundfonts later without ever re-transcribing.
 - **Multi-platform audio support**: Works with **Bilibili** (`bit.exe -D --audio-only`), **YouTube and any `yt-dlp`-supported site**, and **local audio files** (`.m4a` / `.mp3` / `.wav` / `.flac`).
 - **Persistent-GPU batch processing**: Loads the ByteDance model into CUDA once and supports resumable progress tracking via `state.json` (`batch_bili_to_midi.py`); optional `--render` enables background CPU parallel rendering (off by default, renders track N at low priority while the GPU transcribes track N+1).
+  - **`--render` OFF (default, best for library building)**: Ideal for batch-building a huge, disk-friendly local MIDI library (tens to hundreds of tracks) with minimal CPU load; render specific tracks from the library anytime.
+  - **`--render` ON (best for small direct-play batches)**: Ideal when transcribing a handful of tracks that you want immediately as ready-to-play 320k MP3s without running a second command.
 - **Anti-pedal-chop post-processing**: Automatically shifts late `CC64=0` pedal-lift events occurring `1..45 ms` after a `note_on` to `20 ms` before it, eliminating muffled chords and clicks.
 - **Quality gate**: Automatically rejects non-piano, broken, or overly short tracks (`notes < 300`, `pitch_range < 30st`, or `duration < 30s`).
 - **Headset-safe low priority**: Runs inference and rendering at `BELOW_NORMAL` priority on Windows (`0x00004000`) to prevent USB audio crackling during large batches.
