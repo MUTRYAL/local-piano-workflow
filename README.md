@@ -1,10 +1,18 @@
-# Local Piano Pipeline（本地 GPU 钢琴扒谱与高解析渲染管线）
+# Local Piano Pipeline
 
-**零 API 费用、纯本地运行、开箱即用（Agent-Ready）**——把任意纯钢琴视频或音频（**不仅限于 B 站，YouTube 以及所有 `yt-dlp` 支持的平台、本地音频文件都支持**）快速扒成带真实力度动态与延音踏板的 88 键真钢琴 MIDI，并自动修复晚抬踏板切音后，用 **Salamander Grand Piano V3 (48kHz / 24-bit)** 渲染出温润通透的 320 kbps MP3 成品。
+**[简体中文](#简体中文) | [English](#english)**
+
+---
+
+## 简体中文
+
+**本地 GPU 钢琴扒谱与高解析渲染管线（零 API 费用 · 纯本地运行 · Agent-Ready）**
+
+将任意纯钢琴视频或音频（**不仅限于 B 站，YouTube 以及所有 `yt-dlp` 支持的平台、本地音频文件都支持**）快速扒成带真实力度动态与延音踏板的 88 键真钢琴 MIDI，自动修复晚抬踏板切音后，使用 **Salamander Grand Piano V3 (48kHz / 24-bit)** 渲染出温润通透的 320 kbps MP3 成品。
 
 单张 RTX 4070 Laptop 8GB 实测完成 **500+ 首零失败入库**，常驻显卡批处理平均 **14–20 秒/首**。
 
-## ✨ 核心特性
+### 核心特性
 
 - **多平台音源通吃**：同时支持 **B 站**（`bit.exe -D --audio-only` 国内直连）、**YouTube 及任意 `yt-dlp` 支持的视频站点**，以及**本地音频文件**（`.m4a` / `.mp3` / `.wav` / `.flac`）。
 - **单进程常驻 GPU 批处理**：模型只加载一次到 CUDA，带 `state.json` 断点续跑（`batch_bili_to_midi.py`）。
@@ -14,11 +22,11 @@
 - **高解析静态峰值母带**：`sfizz_render`（`-q 2 -p 256 --use-eot`）+ 温和低频润色 + 线性峰值归一化至 `-1.2 dB`（严禁动态 `loudnorm` 避免抽吸感）。
 - **Agent-Ready 一键部署**：仓库内置完整中文部署手册与可直接复制给 AI 的部署 Prompt，见 [`DEPLOY_GUIDE.md`](./DEPLOY_GUIDE.md)。
 
-## 📁 仓库结构
+### 仓库结构
 
 ```text
 local-piano-pipeline/
-├── README.md                    # 中文为主 + 英文摘要
+├── README.md                    # 中英完整对等双语说明
 ├── DEPLOY_GUIDE.md              # 详细中文部署手册 & AI Agent 一键部署 Prompt
 ├── requirements.txt             # 轻量依赖（不覆盖已有 CUDA PyTorch）
 ├── LICENSE                      # MIT
@@ -30,7 +38,7 @@ local-piano-pipeline/
     └── tasks.example.json       # B 站 + YouTube 批量任务清单示例
 ```
 
-## 🚀 快速开始
+### 快速开始
 
 1. 确保电脑已安装 Python 3.10+（含 **CUDA 版 PyTorch**）和 `ffmpeg`（已加入 `PATH`）。
 2. 安装轻量依赖（不要覆盖已有 CUDA PyTorch）：
@@ -54,17 +62,70 @@ local-piano-pipeline/
    python batch_bili_to_midi.py examples/tasks.example.json state.json
    ```
 
+### 开源协议
+
+MIT — 第三方预训练模型权重、SFZ 采样音源与受版权保护的音乐作品仍各自遵循其原协议。
+
 ---
 
-## English Overview
+## English
 
-**Local Piano Pipeline** is a zero-API-cost, fully local GPU workflow for transcribing clean solo-piano audio/videos from **Bilibili, YouTube, any `yt-dlp`-supported site, or local audio files** into expressive 88-key MIDI files with real velocities and sustain pedals (via ByteDance `piano_transcription_inference`), fixing late-pedal-chop artifacts automatically, and rendering warm 320 kbps MP3 previews via `sfizz_render` + **Salamander Grand Piano V3 (48kHz / 24-bit)**.
+**Local GPU Solo-Piano Audio-to-MIDI & High-Resolution SFZ Rendering Pipeline (Zero API Cost · Fully Local · Agent-Ready)**
 
-Battle-tested across **500+ tracks** on an RTX 4070 Laptop 8GB GPU (~14–20 s/song, 0 failures).
+Transcribe clean solo-piano videos or audio from **Bilibili, YouTube, any `yt-dlp`-supported platform, or local audio files** into expressive 88-key MIDI files with real velocity dynamics and sustain pedal events, automatically fix late-pedal-chop artifacts, and render warm 320 kbps MP3 previews via `sfizz_render` + **Salamander Grand Piano V3 (48kHz / 24-bit)**.
 
-- Supports both `bvid` (Bilibili via `bit.exe -D --audio-only`) and `url` (YouTube / any site via `yt-dlp`) in `batch_bili_to_midi.py`.
-- Full Chinese deployment guide and copy-paste AI Agent prompt: [`DEPLOY_GUIDE.md`](./DEPLOY_GUIDE.md).
+Battle-tested across **500+ tracks** on a single RTX 4070 Laptop 8GB GPU (~14–20 s/song, 0 failures).
 
-## License
+### Features
+
+- **Multi-platform audio support**: Works with **Bilibili** (`bit.exe -D --audio-only`), **YouTube and any `yt-dlp`-supported site**, and **local audio files** (`.m4a` / `.mp3` / `.wav` / `.flac`).
+- **Persistent-GPU batch processing**: Loads the ByteDance model into CUDA once and supports resumable progress tracking via `state.json` (`batch_bili_to_midi.py`).
+- **Anti-pedal-chop post-processing**: Automatically shifts late `CC64=0` pedal-lift events occurring `1..45 ms` after a `note_on` to `20 ms` before it, eliminating muffled chords and clicks.
+- **Quality gate**: Automatically rejects non-piano, broken, or overly short tracks (`notes < 300`, `pitch_range < 30st`, or `duration < 30s`).
+- **Headset-safe low priority**: Runs inference and rendering at `BELOW_NORMAL` priority on Windows (`0x00004000`) to prevent USB audio crackling during large batches.
+- **High-resolution static-peak mastering**: Uses `sfizz_render` (`-q 2 -p 256 --use-eot`) with gentle low-end warmth and linear peak normalization to `-1.2 dB` (avoiding dynamic `loudnorm` pumping).
+- **Agent-Ready Guide**: Includes a step-by-step setup guide and copy-paste deployment prompt for AI coding agents in [`DEPLOY_GUIDE.md`](./DEPLOY_GUIDE.md) (currently in Chinese).
+
+### Repository Layout
+
+```text
+local-piano-pipeline/
+├── README.md                    # Full bilingual documentation (Chinese & English)
+├── DEPLOY_GUIDE.md              # Detailed setup guide & AI Agent prompt (Chinese)
+├── requirements.txt             # Lightweight deps (keep your existing CUDA PyTorch)
+├── LICENSE                      # MIT
+├── .gitignore
+├── transcribe_piano.py          # Single-track transcription + pedal-chop fix
+├── render_piano.py              # Salamander 24-bit SFZ renderer + static mastering
+├── batch_bili_to_midi.py        # Persistent-GPU batch engine (Bilibili bvid + YouTube/URL)
+└── examples/
+    └── tasks.example.json       # Example batch manifest (Bilibili + YouTube)
+```
+
+### Quick Start
+
+1. Ensure you have Python 3.10+ (with **CUDA-enabled PyTorch**) and `ffmpeg` available in `PATH`.
+2. Install lightweight dependencies (without overwriting your existing CUDA PyTorch):
+   ```powershell
+   pip install -r requirements.txt
+   ```
+3. Download the ByteDance piano transcription checkpoint (~164 MB) to `./models/note_F1=0.9677_pedal_F1=0.9186.pth`:
+   - Mirror: `https://hf-mirror.com/asigalov61/bytedance_piano_transcription/resolve/main/CRNN_note_F1%3D0.9677_pedal_F1%3D0.9186.pth`
+4. Download `sfizz_render.exe` and `SalamanderGrandPianoV3_48khz24bit` (SFZ).
+5. Run transcription & rendering depending on your source:
+   ```powershell
+   # Local audio file
+   python transcribe_piano.py input.m4a output.mid
+   python render_piano.py output.mid preview.mp3
+
+   # YouTube or any yt-dlp-supported site
+   yt-dlp -x --audio-format m4a -o "input.%(ext)s" "https://www.youtube.com/watch?v=VIDEO_ID"
+   python transcribe_piano.py input.m4a output.mid
+
+   # Batch mode (supports both Bilibili bvid and YouTube/generic url in tasks.json)
+   python batch_bili_to_midi.py examples/tasks.example.json state.json
+   ```
+
+### License
 
 MIT — third-party pretrained model weights, SFZ sample libraries, and copyrighted music remain subject to their respective licenses.
