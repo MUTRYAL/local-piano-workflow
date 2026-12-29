@@ -1,0 +1,169 @@
+import ctypes
+import gc
+import glob
+import json
+import os
+import subprocess
+import sys
+import time
+from transcribe_piano import fix_late_pedal_chops
+
+BELOW_NORMAL = 0x00004000
+try:
+    ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), BELOW_NORMAL)
+except Exception:
+    pass
+
+BIT_EXE = os.environ.get("BIT_EXE", "./tools/bit.exe")
+MODEL_PATH = os.environ.get("PIANO_MODEL_PATH", "./models/note_F1=0.9677_pedal_F1=0.9186.pth")
+TMP_DIR = os.environ.get("TMP_AUDIO_DIR", "./tmp_audio")
+os.makedirs(TMP_DIR, exist_ok=True)
+
+
+def load_state(state_path: str) -> dict:
+    if os.path.exists(state_path):
+        try:
+            with open(state_path, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {"done": {}, "rejected": {}, "failed": {}}
+
+
+def save_state(state_path: str, state: dict) -> None:
+    tmp = state_path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(state, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, state_path)
+
+
+def download_audio(bvid: str) -> str:
+    for old in glob.glob(os.path.join(TMP_DIR, f"*{bvid}*")):
+        try:
+            os.remove(old)
+        except Exception:
+            pass
+    for attempt in range(3):
+        p = subprocess.run(
+            [BIT_EXE, "video", "download", bvid, "-D", "--audio-only", "-o", TMP_DIR],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            creationflags=BELOW_NORMAL, timeout=180,
+        )
+        matches = glob.glob(os.path.join(TMP_DIR, f"*{bvid}*"))
+        if p.returncode == 0 and matches:
+            return matches[0]
+        if attempt < 2:
+            time.sleep(3 * (attempt + 1))
+    raise RuntimeError(f"Download failed for {bvid}")
+
+
+def main():
+    if len(sys.argv) < 3:
+        print("Usage: python batch_bili_to_midi.py <tasks.json> <state.json> [limit]")
+        sys.exit(1)
+
+    tasks_path, state_path = sys.argv[1], sys.argv[2]
+    limit = int(sys.argv[3]) if len(sys.argv) >= 4 else 0
+
+    with open(tasks_path, "r", encoding="utf-8") as f:
+        tasks = json.load(f)
+
+    state = load_state(state_path)
+    pending = []
+    for t in tasks:
+        bvid, out_midi = t["bvid"], t["out_midi"]
+        if bvid in state["done"] and os.path.exists(out_midi) and os.path.getsize(out_midi) >= 2000:
+            continue
+        if bvid in state["rejected"]:
+            continue
+        if os.path.exists(out_midi) and os.path.getsize(out_midi) >= 2000:
+            state["done"][bvid] = {"out_midi": out_midi, "title": t.get("title", ""), "category": t.get("category", "")}
+            continue
+        pending.append(t)
+
+    save_state(state_path, state)
+    if limit > 0:
+        pending = pending[:limit]
+
+    print(f"BATCH START | total={len(tasks)} | pending={len(pending)} | done={len(state['done'])}", flush=True)
+    if not pending:
+        return
+
+    import torch
+    import soundfile as sf
+    from piano_transcription_inference import PianoTranscription
+
+    _orig_load = torch.load
+    def _compat_load(*args, **kwargs):
+        kwargs.setdefault("weights_only", False)
+        return _orig_load(*args, **kwargs)
+    torch.load = _compat_load
+
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    transcriptor = PianoTranscription(device=device, checkpoint_path=MODEL_PATH)
+
+    ok_cnt = rej_cnt = fail_cnt = 0
+    t_batch = time.time()
+
+    for idx, t in enumerate(pending, 1):
+        bvid, out_midi = t["bvid"], t["out_midi"]
+        title, cat = t.get("title", ""), t.get("category", "")
+        in_audio = None
+        tmp_wav = os.path.join(TMP_DIR, f"_{bvid}_16k.wav")
+        t0 = time.time()
+        try:
+            in_audio = download_audio(bvid)
+            subprocess.run(
+                ["ffmpeg", "-y", "-i", in_audio, "-ar", "16000", "-ac", "1", tmp_wav],
+                capture_output=True, check=True, creationflags=BELOW_NORMAL,
+            )
+            audio, sr = sf.read(tmp_wav, dtype="float32")
+            dur_audio = len(audio) / float(sr)
+            if dur_audio < 25:
+                state["rejected"][bvid] = {"reason": f"too_short({dur_audio:.1f}s)", "title": title, "category": cat}
+                rej_cnt += 1
+            else:
+                os.makedirs(os.path.dirname(os.path.abspath(out_midi)), exist_ok=True)
+                old_stdout = sys.stdout
+                sys.stdout = open(os.devnull, "w")
+                try:
+                    transcriptor.transcribe(audio, out_midi)
+                finally:
+                    sys.stdout.close()
+                    sys.stdout = old_stdout
+
+                stats = fix_late_pedal_chops(out_midi)
+                if stats["notes"] < 300 or stats["range"] < 30 or stats["dur"] < 30:
+                    if os.path.exists(out_midi):
+                        os.remove(out_midi)
+                    state["rejected"][bvid] = {"reason": "low_quality", "stats": stats, "title": title, "category": cat}
+                    rej_cnt += 1
+                    print(f"[{idx}/{len(pending)}] REJECT {bvid} | {stats}", flush=True)
+                else:
+                    state["done"][bvid] = {"out_midi": out_midi, "stats": stats, "title": title, "category": cat}
+                    ok_cnt += 1
+                    print(f"[{idx}/{len(pending)}] OK {bvid} ({time.time()-t0:.1f}s) | {os.path.basename(out_midi)}", flush=True)
+        except Exception as e:
+            state["failed"][bvid] = {"error": str(e)[:200], "title": title, "category": cat}
+            fail_cnt += 1
+            print(f"[{idx}/{len(pending)}] FAIL {bvid}: {str(e)[:120]}", flush=True)
+        finally:
+            for p in (in_audio, tmp_wav):
+                if p and os.path.exists(p):
+                    try:
+                        os.remove(p)
+                    except Exception:
+                        pass
+            save_state(state_path, state)
+
+        if idx % 20 == 0:
+            gc.collect()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+        time.sleep(1.2)
+
+    print(f"BATCH DONE | ok={ok_cnt} rej={rej_cnt} fail={fail_cnt} | elapsed={(time.time()-t_batch)/60:.1f}m", flush=True)
+
+
+if __name__ == "__main__":
+    main()
